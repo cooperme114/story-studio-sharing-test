@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Story Studio Sharing Test</title>
+<style>
+:root{color-scheme:light; font:100%/1.55 system-ui,sans-serif; background:#f8f4fa;color:#322538}
+main{max-width:37rem;margin:8vh auto;padding:clamp(1rem,5vw,2.5rem);background:#fffdfa;border:1px solid #e6dce9;border-radius:1rem}
+body{margin:0 1rem}h1{font:normal clamp(2rem,6vw,3rem)/1.1 Georgia,serif;margin:.3rem 0 1rem}
+button{font:inherit;font-weight:600;border:1px solid #6a4778;border-radius:.5rem;background:#4b2e5d;color:white;padding:.55rem .8rem;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}#copy{background:white;color:#4b2e5d}
+.actions{display:flex;gap:.6rem;flex-wrap:wrap}.result{margin:1.1rem 0 0;padding:.75rem;background:#f1e9f5;border-radius:.5rem;overflow-wrap:anywhere}
+input{box-sizing:border-box;width:100%;font:inherit;padding:.55rem;margin:.35rem 0 .8rem;border:1px solid #b6a5be;border-radius:.35rem}
+[hidden]{display:none!important}:focus-visible{outline:3px solid #8c58a3;outline-offset:3px}small{color:#5e5162}
+</style>
+<main>
+<h1>Story Studio Sharing Test</h1>
+<noscript><p>This connection test requires JavaScript.</p></noscript>
+<section id="start">
+<p>Open the same test link on two devices. Send a sample line from one device and see if the other receives it.</p>
+<button id="new">Create test link</button>
+</section>
+<section id="room" hidden>
+<label for="link">Test link for the second device</label>
+<input id="link" type="url" readonly>
+<div class="actions"><button id="copy">Copy link</button><button id="send" disabled>Send sample line</button></div>
+<p id="status" role="status">Connecting to the test relay…</p>
+<p id="latest" class="result" aria-live="polite">No sample line received yet.</p>
+</section>
+<p><small>This test sends a preset sentence and a random code to a temporary relay. Use the button for the test.</small></p>
+</main>
+<script>
+const element = id => document.getElementById(id);
+const status = element('status');
+const send = element('send');
+const room = new URL(location.href).searchParams.get('room');
+const resultPattern = /^The library door opened\. \[([a-f0-9]{8})\]$/;
+let connected = false;
+let sending = false;
+
+function showStatus(message) {
+  status.textContent = message;
+}
+
+element('new').onclick = () => {
+  const url = new URL(location.href);
+  url.searchParams.set('room', crypto.randomUUID().replaceAll('-', ''));
+  location.assign(url);
+};
+
+if (/^[a-f0-9]{32}$/.test(room ?? '')) {
+  element('start').hidden = true;
+  element('room').hidden = false;
+  element('link').value = location.href;
+  const relay = 'https://ntfy.sh/story-studio-test-' + room;
+  const events = new EventSource(relay + '/sse?since=latest');
+  const connectionTimer = setTimeout(() => {
+    if (!connected) showStatus('The page opened, but the test relay is unreachable on this device.');
+  }, 7000);
+  events.addEventListener('open', () => {
+    connected = true;
+    clearTimeout(connectionTimer);
+    send.disabled = sending;
+    showStatus('Connected. Ready to send or receive.');
+  });
+  events.addEventListener('message', event => {
+    let message;
+    try { message = JSON.parse(event.data).message; } catch { return; }
+    const match = resultPattern.exec(message ?? '');
+    if (match) element('latest').textContent = 'Received: The library door opened. Test code ' + match[1] + '.';
+  });
+  events.onerror = () => {
+    connected = false;
+    send.disabled = true;
+    showStatus('The page opened, but the test relay is unreachable on this device. Retrying…');
+  };
+  send.onclick = async () => {
+    sending = true;
+    send.disabled = true;
+    const code = crypto.randomUUID().slice(0, 8);
+    try {
+      const response = await fetch(relay, {
+        method: 'POST', body: 'The library door opened. [' + code + ']',
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!response.ok) throw Error('HTTP ' + response.status);
+      showStatus('Sent test code ' + code + '. Look for the same code on the other device.');
+    } catch (error) {
+      showStatus('Could not send the sample line on this device.');
+    } finally {
+      sending = false;
+      send.disabled = !connected;
+    }
+  };
+  element('copy').onclick = async () => {
+    const field = element('link');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      element('copy').textContent = 'Link copied';
+    } catch {
+      field.select();
+      element('copy').textContent = 'Link selected';
+    }
+  };
+}
+</script>
+</html>
