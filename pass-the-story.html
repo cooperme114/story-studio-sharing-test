@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Story Studio · Pass the Story</title>
+<style>:root {
+  color-scheme: light;
+  --background: #f7f3f9;
+  --paper: #fffdfa;
+  --ink: #302539;
+  --muted: #675b6c;
+  --plum: #432951;
+  --line: #e8ddea;
+  --lavender: #efe5f3;
+  --peach: #ffd9be;
+  font: 100%/1.55 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--background); }
+[hidden] { display: none !important; }
+main { max-width: 66rem; margin: 0 auto; padding: clamp(.75rem, 4vw, 2.5rem); }
+header { border-radius: 1rem; display: grid; gap: .6rem; background: var(--plum); color: var(--paper); padding: clamp(1.3rem, 5vw, 2.7rem); margin-bottom: 1rem; }
+header p { margin: 0; color: #f1dff2; }
+h1, h2, h3 { font-family: Georgia, Cambria, serif; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2.3rem, 7vw, 4rem); font-weight: 500; }
+h2 { font-size: clamp(1.55rem, 4vw, 2rem); }
+h3 { font-size: 1.25rem; }
+.stack { display: grid; gap: 1rem; }
+.columns { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.panel { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: .75rem; padding: clamp(.9rem, 3vw, 1.4rem); }
+.panel > :last-child { margin-bottom: 0; }
+.action-row { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+label { font-weight: 650; display: grid; gap: .3rem; }
+input, textarea, select { font: inherit; color: var(--ink); width: 100%; padding: .55rem .65rem; background: white; border: 1px solid #b7a5bd; border-radius: .4rem; }
+textarea { resize: vertical; }
+button, a.button { font: inherit; font-weight: 650; border: 1px solid var(--plum); border-radius: .45rem; background: var(--plum); color: white; padding: .5rem .7rem; cursor: pointer; display: inline-block; text-decoration: none; }
+button.secondary, a.button.secondary { background: white; color: var(--plum); }
+button:disabled { cursor: default; opacity: .55; }
+:focus-visible { outline: 3px solid #9b58a5; outline-offset: 3px; }
+.prompt { padding: .85rem 1rem; margin: .65rem 0; border-radius: .5rem; background: var(--lavender); color: var(--plum); }
+.muted { color: var(--muted); }
+.form-error { color: #883143; }
+.badge { display: inline-block; border-radius: 2rem; padding: .2rem .55rem; font-size: .85rem; color: var(--plum); font-weight: 700; background: var(--lavender); }
+@media (max-width: 700px) { .columns { grid-template-columns: 1fr; } }
+h2 + p { margin-top: .5rem; }
+ol { margin: .65rem 0; padding-left: 1.5rem; }
+li + li { margin-top: .35rem; }
+.notice { min-height: 1.5em; }
+.line { margin: 0; padding: .65rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; white-space: pre-wrap; }
+.line:last-child { border-bottom: none; }
+.line small { font-size: .82rem; font-weight: 650; color: var(--muted); padding-right: .4rem; }
+.reference-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dialog-row { display: flex; align-items: center; gap: .65rem; }
+.writer-form { display: grid; gap: .7rem; }
+details > summary { cursor: pointer; font-weight: 700; }
+a.export-link { font-weight: 650; color: var(--plum); }
+</style>
+<main>
+  <header>
+    <h1>Pass the Story</h1>
+    <p>One line at a time. Every writer changes what happens next.</p>
+  </header>
+  <div id="workspace"></div>
+  <p id="notice" class="muted" role="status" aria-live="polite"></p>
+  <noscript>This game needs JavaScript to run.</noscript>
+</main>
+<script>const storyStarters = [
+  'A library opens for one hour at midnight. Tonight, the doors lock from the inside.',
+  'A message arrives from tomorrow. It warns the group about a choice they haven’t made yet.',
+  'At the school talent show, someone performs a trick that turns out to be real.',
+  'A lost-and-found box contains something that won’t be lost until next week.',
+  'A town’s annual festival has one rule everyone follows, but nobody remembers why.',
+  'A friend returns from a shortcut home with a map of a place that shouldn’t exist.'
+];
+
+const decks = {
+  opening: [
+    'Start with a sound your character doesn’t recognize. Show what they do next.',
+    'Show an ordinary part of the setting just before one detail changes.',
+    'Introduce the main character through a choice they make under pressure.',
+    'Give someone a small problem that turns out to matter more than they expected.'
+  ],
+  next: [
+    'Reveal what an ordinary object from an earlier scene can do.',
+    'Make two characters disagree about what to do next. Give both a good reason.',
+    'Bring back a detail from an earlier scene and give it a new meaning.',
+    'Give a character the answer they wanted, then show what it costs them.',
+    'Let a character keep a promise at an inconvenient moment.',
+    'Change something about the setting that makes the group rethink its plan.',
+    'Have a character ask a question no one wants to answer.',
+    'Make the plan work in an unexpected way that creates one new problem.'
+  ],
+  closing: [
+    'Bring back a detail from the opening and show how its meaning has changed.',
+    'Resolve the group’s biggest question through a choice only this character would make.',
+    'Let the final scene show what the characters gained and what they had to give up.',
+    'Return to a place from earlier in the story. Show how the characters see it differently now.'
+  ]
+};
+
+function promptForTurn(turn, totalTurns, seed) {
+  const deck = turn === totalTurns ? decks.closing : turn === 1 ? decks.opening : decks.next;
+  const index = (seed + turn - 1) % deck.length;
+  return deck[index];
+}
+
+function makeStory({ title, starter, names, rounds, seed }) {
+  const writers = names.split(/\r?\n|,/).map(name => name.trim()).filter(Boolean);
+  if (writers.length < 2 || writers.length > 8 || writers.some(name => name.length > 30)) {
+    throw new Error('Enter 2 to 8 nicknames, each up to 30 characters.');
+  }
+  if (new Set(writers.map(name => name.toLowerCase())).size !== writers.length) {
+    throw new Error('Give each writer a different nickname.');
+  }
+  if (!title.trim() || !starter.trim() || ![1, 2, 3].includes(rounds)) {
+    throw new Error('Enter a title and premise, and choose 1 to 3 rounds.');
+  }
+  return {
+    title: title.trim(), starter: starter.trim(), writers, rounds, seed,
+    lines: [], next: 0, facts: { characters: '', settings: '' }
+  };
+}
+
+function appendLine(story, text) {
+  if (isFinished(story)) throw new Error('The story is already complete.');
+  const line = text.trim();
+  if (!line || line.length > 450) throw new Error('Write between 1 and 450 characters.');
+  return {
+    ...story,
+    lines: [...story.lines, { writer: currentWriter(story), text: line }],
+    next: story.next + 1
+  };
+}
+
+function currentWriter(story) {
+  return story.writers[story.next % story.writers.length];
+}
+
+function totalTurns(story) {
+  return story.writers.length * story.rounds;
+}
+
+function isFinished(story) {
+  return story.next >= totalTurns(story);
+}
+
+function manuscript(story, includeWriters = false) {
+  return [story.title, ...story.lines.map(line => (includeWriters ? line.writer + ' — ' : '') + line.text)].join('\n\n');
+}
+
+
+
+const workspace = document.getElementById('workspace');
+const notice = document.getElementById('notice');
+const storageKey = 'pass-the-story-v1';
+let stories = {};
+let active = '';
+let alertText = '';
+
+try {
+  const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+  stories = saved.stories ?? {};
+  active = saved.active ?? '';
+} catch {
+  alertText = 'This browser blocked saved stories. Keep the tab open and export before leaving.';
+}
+
+function persist(message) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({ stories, active }));
+    alertText = message;
+  } catch {
+    alertText = 'This browser blocked saving. Keep this tab open and export before leaving.';
+  }
+  notice.textContent = alertText;
+}
+
+function escape(value) {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(value ?? '').replace(/[&<>"']/g, character => entities[character]);
+}
+
+function currentStory() { return Object.hasOwn(stories, active) ? stories[active] : undefined; }
+
+function intro() {
+  const history = Object.entries(stories).reverse().map(([id, story]) =>
+    `<li><button class="secondary" data-open="${escape(id)}">${escape(story.title)}</button> <span class="muted">${story.lines.length} ${story.lines.length === 1 ? 'line' : 'lines'}${isFinished(story) ? ' · complete' : ''}</span></li>`).join('');
+  return `<div class="columns">
+    <section class="panel stack">
+      <h2>Set up your story</h2>
+      <form id="setup" class="writer-form">
+        <label>Story title <input name="title" required maxlength="90" placeholder="The Library of Lost Hours"></label>
+        <label>Opening premise <textarea id="starter" name="starter" required maxlength="350" rows="2">${escape(storyStarters[0])}</textarea></label>
+        <div><button type="button" class="secondary" data-command="shuffle">Try another premise</button></div>
+        <label>Writers in turn order <textarea name="names" required maxlength="300" rows="3" placeholder="Enter 2 to 8 nicknames, one per line"></textarea></label>
+        <label>Rounds <select name="rounds"><option value="1">1 round</option><option value="2" selected>2 rounds</option><option value="3">3 rounds</option></select></label>
+        <div><button type="submit">Start story</button></div>
+      </form>
+    </section>
+    <aside class="panel">
+      <h2>This device</h2>
+      <p>Take turns on one Chromebook. The story saves in this browser.</p>
+      ${history ? '<h3>Saved stories</h3><ol>' + history + '</ol>' : ''}
+    </aside>
+  </div>`;
+}
+
+function renderStory(story) {
+  const number = story.next + 1;
+  const round = Math.floor(story.next / story.writers.length) + 1;
+  const done = isFinished(story);
+  const lines = story.lines.map(line => `<p class="line"><small>${escape(line.writer)}</small>${escape(line.text)}</p>`).join('');
+  const reference = (id, label) => `<label>${label}<textarea name="${id}" maxlength="1000" rows="2">${escape(story.facts[id])}</textarea></label>`;
+  return `<div class="columns">
+    <section class="stack">
+      <div class="panel">
+        <span class="badge">${done ? 'Story complete' : 'Round ' + round + ' of ' + story.rounds}</span>
+        <h2>${escape(story.title)}</h2><p class="muted">${escape(story.starter)}</p>
+      </div>
+      ${done ? `<section class="panel"><h2>You finished the story</h2><p>Read it aloud or export it to share with your group.</p><button data-command="export">Export story</button></section>`
+    : `<section class="panel"><h2>${escape(currentWriter(story))} writes next</h2>
+        <p class="prompt">${escape(promptForTurn(number, totalTurns(story), story.seed))}</p>
+        <form id="write" class="writer-form">
+          <label>${number === totalTurns(story) ? 'Your ending line' : 'Your next line'} <textarea name="line" rows="3" maxlength="450" required>${escape(loadDraft(active, story.next))}</textarea></label>
+          <div><button type="submit">${number === totalTurns(story) ? 'Add line and finish' : 'Add line and pass turn'}</button></div>
+        </form>
+      </section>`}
+      <section class="panel" aria-labelledby="manuscript-heading">
+        <h2 id="manuscript-heading">Manuscript</h2>
+        <p class="muted">${story.lines.length} of ${totalTurns(story)} lines</p>
+        <div id="lines">${lines || '<p>Your first line will appear here.</p>'}</div>
+      </section>
+    </section>
+    <aside class="stack">
+      <section class="panel"><h2>Writing order</h2><ol>${story.writers.map(name =>
+    '<li>' + escape(name) + (!done && name === currentWriter(story) ? ' <span class="badge">Writing</span>' : '') + '</li>').join('')}</ol></section>
+      <section class="panel"><details id="references">
+        <summary>Characters and setting</summary>
+        <form id="facts" class="writer-form">
+          ${reference('characters', 'Characters')}${reference('settings', 'Settings and world rules')}
+          <div><button type="submit" class="secondary">Save notes</button></div>
+        </form>
+      </details></section>
+      <section class="panel"><div class="action-row"><button class="secondary" data-command="home">All stories</button>
+        ${!done && story.lines.length ? '<button class="secondary" data-command="export">Export so far</button>' : ''}
+      </div></section>
+    </aside>
+  </div>
+  <dialog id="export"><form method="dialog" class="stack">
+    <h2>Export your story</h2>
+    <p>Copy the manuscript, open a blank Google Doc, and paste it there.</p>
+    <label>Manuscript <textarea id="export-text" rows="7" readonly>${escape(manuscript(story))}</textarea></label>
+    <div class="action-row">
+      <button type="button" data-command="copy">Copy story</button>
+      <a class="button secondary" href="https://docs.new/" target="_blank" rel="noopener noreferrer">Open blank Google Doc</a>
+      <button type="button" class="secondary" data-command="download">Download text</button>
+      <button class="secondary">Close</button>
+    </div>
+    <span id="copy-status" role="status"></span>
+  </form></dialog>`;
+}
+
+function render() {
+  const story = currentStory();
+  workspace.innerHTML = story ? renderStory(story) : intro();
+  notice.textContent = alertText;
+}
+
+function draftKey(id, turn) { return storageKey + ':' + id + ':' + turn; }
+function loadDraft(id, turn) {
+  try { return localStorage.getItem(draftKey(id, turn)) || ''; }
+  catch { return ''; }
+}
+
+workspace.addEventListener('input', event => {
+  if (event.target.name !== 'line') return;
+  try { localStorage.setItem(draftKey(active, currentStory().next), event.target.value); }
+  catch { /* The draft remains in the open form. */ }
+});
+
+workspace.addEventListener('submit', event => {
+  const { id } = event.target;
+  if (!['setup', 'write', 'facts'].includes(id)) return;
+  event.preventDefault();
+  const fields = Object.fromEntries(new FormData(event.target));
+  try {
+    if (id === 'setup') {
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0] % 256;
+      const story = makeStory({ ...fields, rounds: Number(fields.rounds), seed });
+      active = crypto.randomUUID();
+      stories[active] = story;
+      persist('Story started. ' + currentWriter(story) + ' writes first.');
+    } else if (id === 'write') {
+      const story = currentStory();
+      stories[active] = appendLine(story, fields.line);
+      try { localStorage.removeItem(draftKey(active, story.next)); } catch { /* Storage can be disabled. */ }
+      persist(isFinished(stories[active]) ? 'Final line added.' : 'Line added. ' + currentWriter(stories[active]) + ' writes next.');
+    } else {
+      currentStory().facts = { characters: fields.characters.trim(), settings: fields.settings.trim() };
+      persist('Story notes saved.');
+      return;
+    }
+    render();
+    if (id === 'write') {
+      const lastLine = workspace.querySelector('#lines .line:last-child');
+      lastLine.tabIndex = -1;
+      lastLine.focus({ preventScroll: true });
+      lastLine.scrollIntoView({ block: 'nearest' });
+    }
+  } catch (error) { notice.textContent = error.message; }
+});
+
+workspace.addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.open && Object.hasOwn(stories, button.dataset.open)) {
+    active = button.dataset.open;
+    persist('');
+    render();
+  }
+  const command = button.dataset.command;
+  if (command === 'shuffle') {
+    const starter = document.getElementById('starter');
+    const next = storyStarters.filter(item => item !== starter.value);
+    starter.value = next[crypto.getRandomValues(new Uint8Array(1))[0] % next.length];
+  } else if (command === 'home') {
+    active = '';
+    persist('');
+    render();
+  } else if (command === 'export') {
+    document.getElementById('export').showModal();
+  } else if (command === 'copy') {
+    const field = document.getElementById('export-text');
+    const status = document.getElementById('copy-status');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = 'Copied. Open a blank Google Doc and paste.';
+    } catch {
+      field.select();
+      status.textContent = 'The story is selected. Press Ctrl+C to copy it, then paste it into a blank Google Doc.';
+    }
+  } else if (command === 'download') {
+    const story = currentStory();
+    const blob = URL.createObjectURL(new Blob([manuscript(story)], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = blob;
+    link.download = (story.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'story') + '.txt';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(blob), 1000);
+  }
+});
+
+render();
+</script>
+</html>
