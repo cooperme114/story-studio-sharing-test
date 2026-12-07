@@ -199,8 +199,15 @@ function intro() {
     </section>
     <aside class="panel">
       <h2>This device</h2>
-      <p>Take turns on one Chromebook. The story saves in this browser.</p>
-      ${history ? '<h3>Saved stories</h3><ol>' + history + '</ol>' : ''}
+      <p>Take turns on one Chromebook. Save a checkpoint if you need to close or refresh the page.</p>
+      ${history ? '<h3>Open stories</h3><ol>' + history + '</ol>' : ''}
+      <p><button class="secondary" data-command="resume">Resume from a checkpoint</button></p>
+      <dialog id="restore"><form id="restore-form" class="stack">
+        <h2>Resume a story</h2>
+        <label>Checkpoint text <textarea name="checkpoint" rows="6" maxlength="30000" required></textarea></label>
+        <div class="action-row"><button type="submit">Resume story</button><button type="button" class="secondary" data-command="close">Cancel</button></div>
+        <p id="restore-error" role="alert"></p>
+      </form></dialog>
     </aside>
   </div>`;
 }
@@ -242,6 +249,7 @@ function renderStory(story) {
         </form>
       </details></section>
       <section class="panel"><div class="action-row"><button class="secondary" data-command="home">All stories</button>
+        <button class="secondary" data-command="checkpoint">Save checkpoint</button>
         ${!done && story.lines.length ? '<button class="secondary" data-command="export">Export so far</button>' : ''}
       </div></section>
     </aside>
@@ -257,6 +265,13 @@ function renderStory(story) {
       <button class="secondary">Close</button>
     </div>
     <span id="copy-status" role="status"></span>
+  </form></dialog>
+  <dialog id="checkpoint"><form method="dialog" class="stack">
+    <h2>Save a checkpoint</h2>
+    <p>Copy this text and keep it in a file. Use Resume from a checkpoint when you return.</p>
+    <label>Checkpoint text <textarea id="checkpoint-text" rows="6" readonly>${escape(JSON.stringify(story))}</textarea></label>
+    <div class="action-row"><button type="button" data-command="copy-checkpoint">Copy checkpoint</button><button type="button" class="secondary" data-command="download-checkpoint">Download checkpoint</button><button class="secondary">Close</button></div>
+    <span id="checkpoint-status" role="status"></span>
   </form></dialog>`;
 }
 
@@ -280,11 +295,28 @@ workspace.addEventListener('input', event => {
 
 workspace.addEventListener('submit', event => {
   const { id } = event.target;
-  if (!['setup', 'write', 'facts'].includes(id)) return;
+  if (!['setup', 'write', 'facts', 'restore-form'].includes(id)) return;
   event.preventDefault();
   const fields = Object.fromEntries(new FormData(event.target));
   try {
-    if (id === 'setup') {
+    if (id === 'restore-form') {
+      const snapshot = JSON.parse(fields.checkpoint);
+      const restored = makeStory({
+        title: snapshot.title, starter: snapshot.starter,
+        names: snapshot.writers.join('\n'), rounds: snapshot.rounds,
+        seed: Number.isInteger(snapshot.seed) && snapshot.seed >= 0 ? snapshot.seed % 256 : 0
+      });
+      let story = restored;
+      for (const line of snapshot.lines) story = appendLine(story, line.text);
+      story.facts = {
+        characters: String(snapshot.facts?.characters ?? '').slice(0, 1000),
+        settings: String(snapshot.facts?.settings ?? '').slice(0, 1000)
+      };
+      active = crypto.randomUUID();
+      stories[active] = story;
+      document.getElementById('restore').close();
+      persist('Checkpoint loaded.');
+    } else if (id === 'setup') {
       const seed = crypto.getRandomValues(new Uint32Array(1))[0] % 256;
       const story = makeStory({ ...fields, rounds: Number(fields.rounds), seed });
       active = crypto.randomUUID();
@@ -307,7 +339,10 @@ workspace.addEventListener('submit', event => {
       lastLine.focus({ preventScroll: true });
       lastLine.scrollIntoView({ block: 'nearest' });
     }
-  } catch (error) { notice.textContent = error.message; }
+  } catch (error) {
+    if (id === 'restore-form') document.getElementById('restore-error').textContent = 'That checkpoint could not be read. Paste the full checkpoint text.';
+    else notice.textContent = error.message;
+  }
 });
 
 workspace.addEventListener('click', async event => {
@@ -329,22 +364,28 @@ workspace.addEventListener('click', async event => {
     render();
   } else if (command === 'export') {
     document.getElementById('export').showModal();
-  } else if (command === 'copy') {
-    const field = document.getElementById('export-text');
-    const status = document.getElementById('copy-status');
+  } else if (command === 'checkpoint' || command === 'resume') {
+    document.getElementById(command === 'resume' ? 'restore' : 'checkpoint').showModal();
+  } else if (command === 'close') {
+    button.closest('dialog').close();
+  } else if (command === 'copy' || command === 'copy-checkpoint') {
+    const checkpoint = command === 'copy-checkpoint';
+    const field = document.getElementById(checkpoint ? 'checkpoint-text' : 'export-text');
+    const status = document.getElementById(checkpoint ? 'checkpoint-status' : 'copy-status');
     try {
       await navigator.clipboard.writeText(field.value);
-      status.textContent = 'Copied. Open a blank Google Doc and paste.';
+      status.textContent = checkpoint ? 'Checkpoint copied.' : 'Copied. Open a blank Google Doc and paste.';
     } catch {
       field.select();
-      status.textContent = 'The story is selected. Press Ctrl+C to copy it, then paste it into a blank Google Doc.';
+      status.textContent = 'Press Ctrl+C to copy the selected text.';
     }
-  } else if (command === 'download') {
+  } else if (command === 'download' || command === 'download-checkpoint') {
     const story = currentStory();
-    const blob = URL.createObjectURL(new Blob([manuscript(story)], { type: 'text/plain;charset=utf-8' }));
+    const checkpoint = command === 'download-checkpoint';
+    const blob = URL.createObjectURL(new Blob([checkpoint ? JSON.stringify(story) : manuscript(story)], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = blob;
-    link.download = (story.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'story') + '.txt';
+    link.download = (story.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'story') + (checkpoint ? '-checkpoint.txt' : '.txt');
     link.click();
     setTimeout(() => URL.revokeObjectURL(blob), 1000);
   }
